@@ -1,0 +1,7 @@
+TYPE "UDT_Recipe"
+VERSION : 0.1
+   STRUCT
+      Speed : Real;
+   END_STRUCT;
+
+END_TYPE

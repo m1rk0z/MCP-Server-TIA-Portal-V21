@@ -126,6 +126,25 @@ namespace TiaMcp
             Check(!PlcText.SameContent(a1, a2), "a renamed member counts as a change");
             File.Delete(a1); File.Delete(a2);
 
+            // --- formato V13 e DB in sorgente
+            string v13 = Path.Combine(root, "v13");
+            var vIndex = new PlcText.Index(PlcText.ReadFolder(v13));
+            PlcFile v13fb = PlcText.Read(Path.Combine(v13, "FB7_Valve.xml"));
+            Check(v13fb.Kind == "FB" && v13fb.Name == "Valve", "V13 SW.CodeBlock read as FB");
+            PlcFile v13idb = PlcText.Read(Path.Combine(v13, "DB70_Valve_1.xml"));
+            Check(v13idb.Kind == "InstanceDB" && v13idb.InstanceOf == "Valve", "V13 SW.DataBlock IDBofFB read as instance DB");
+            Check(PlcText.Read(Path.Combine(v13, "DB71_Shared.xml")).Kind == "GlobalDB", "V13 SharedDB read as global DB");
+            PlcFile srcIdb = null, srcTypedDb = null;
+            foreach (PlcFile f in vIndex.Files) { if (f.Name == "Valve_2") srcIdb = f; if (f.Name == "Recipe") srcTypedDb = f; }
+            Check(srcIdb != null && srcIdb.Kind == "InstanceDB" && srcIdb.InstanceOf == "Valve", "instance DB in a .db source");
+            Check(srcTypedDb != null && srcTypedDb.Kind == "GlobalDB", "DB of a data type in a .db source is a global DB");
+            List<string> valveUsers = Names(vIndex.WhereUsed("Valve", false).Get("used_by"));
+            Check(valveUsers.Contains("Valve_1") && valveUsers.Contains("Valve_2"), "FB used by its instance DBs (XML and source)");
+            PlcInterface vi = PlcText.Interface(Path.Combine(v13, "FB7_Valve.xml"));
+            bool hiddenOff = false;
+            foreach (PlcMember m in vi.Members) if (m.Path == "Input/Hidden" && !m.Hmi) hiddenOff = true;
+            Check(hiddenOff && vi.Optimized == false, "V13 HmiAccessible=false and standard memory layout");
+
             Console.WriteLine();
             Console.WriteLine(passed + " passed, " + failed + " failed");
             return failed == 0 ? 0 : 1;

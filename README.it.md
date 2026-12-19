@@ -323,6 +323,11 @@ della V21 - tipi e firme letti per riflessione, non indovinati - ma **non e
 ancora stata provata su un progetto Unified vero**. Se ne avete uno,
 segnalazioni e pull request sono benvenute.
 
+`plc_import`, `plc_where_used` e `plc_change_severity` (1.2.0): l'analisi offline
+e provata su file generati e su un export V13 reale di 462 file; l'applicazione
+di `plc_import` (transazione, verifica del rollback, archivio) compila con
+Openness V15.1 ma **non e ancora provata su un TIA Portal vero**.
+
 ## Licenza
 
 MIT, vedi [LICENSE](LICENSE).

@@ -324,6 +324,11 @@ The **Unified** code path is written against the V21
 reflection, not guessed — but it is **not yet exercised against a real Unified
 project**. If you have one, issues and pull requests are very welcome.
 
+`plc_import`, `plc_where_used` and `plc_change_severity` (1.2.0): the offline
+analysis is tested on generated files and on a real V13 export of 462 files;
+the `plc_import` apply path (transaction, rollback check, archive) compiles
+against Openness V15.1 but is **not yet exercised on a live TIA Portal**.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).

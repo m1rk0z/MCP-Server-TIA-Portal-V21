@@ -479,6 +479,12 @@ blocks as SimaticML XML, and sources (`.scl`, `.awl`, `.db`, `.udt`) — and pla
 before it touches anything. The four import tools above stay as they are; for
 anything bigger than one file, use this one.
 
+> **Status:** the plan, the ordering and the checks run on the same code as
+> the offline tests; the apply path (backup, archive, transaction, rollback
+> check) compiles against Openness V15.1, whose API has every member it uses,
+> but has **not yet been exercised on a live TIA Portal**. Try it on a copy of
+> the project first.
+
 **The plan** (`plc_import_plan`, or `plc_import` without `apply`) changes nothing
 and lists every file with its step number, `action` (`create`, `replace`, `skip`,
 `refuse`) and the reason:
@@ -507,7 +513,9 @@ with `partial=true`. Then, in this order:
    the last **saved** state of the project;
 3. the files are imported inside **one Openness transaction** (`ExclusiveAccess`
    + `Transaction`): at the first failure the project rolls back to where it
-   was. `rollback_available` in the plan says whether this TIA Portal version
+   was. The rollback is then **checked**: created objects must be gone and
+   replaced objects must match their backup; `rolled_back` is true only if the
+   check passes, otherwise `rollback_check` lists what is not back. `rollback_available` in the plan says whether this TIA Portal version
    offers transactions; without them the import stops at the first failure and
    the backups are the way back;
 4. a line is appended to the import log, `%ProgramData%\TiaMcp\import-log.jsonl`
@@ -548,6 +556,9 @@ run `tia_compile`, then `tia_save`.
 ## PLC — offline analysis
 
 These two read exported files only. They need no TIA Portal and no attach.
+They read the SimaticML of V14 and later (`SW.Blocks.*`, `SW.Types.*`) and of
+V13 (`SW.CodeBlock`, `SW.DataBlock`), and the text sources. Checked on a real
+V13 export of 462 files (blocks, instance DBs, sources and tag tables).
 
 ### `plc_where_used`
 

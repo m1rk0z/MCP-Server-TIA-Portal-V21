@@ -195,12 +195,13 @@ namespace TiaMcp
             // un DATA_BLOCK che nomina un FB e il suo DB di istanza: DATA_BLOCK "x" ... "FB"  (senza VAR)
             if (f.Declares.Count == 1 && f.Kind == "GlobalDB")
             {
-                Match inst = Regex.Match(clean, "DATA_BLOCK\\s+(?:\"[^\"]+\"|\\S+)[\\s\\S]*?\\b(?:NON_RETAIN\\s+)?\"([^\"]+)\"\\s*(?:\\r?\\n)\\s*BEGIN",
+                Match inst = Regex.Match(clean, "DATA_BLOCK\\s+(?:\"[^\"]+\"|\\S+)[\\s\\S]*?(?:NON_RETAIN\\s+)?\"([^\"]+)\"\\s*BEGIN",
                                          RegexOptions.IgnoreCase);
                 if (inst.Success && clean.IndexOf("VAR", StringComparison.OrdinalIgnoreCase) < 0 &&
                     clean.IndexOf("STRUCT", StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     f.Kind = "InstanceDB";
+                    f.DeclaredKinds[0] = "InstanceDB";
                     f.InstanceOf = inst.Groups[1].Value;
                 }
             }
@@ -241,6 +242,25 @@ namespace TiaMcp
             return e == null ? null : e.InnerText.Trim();
         }
 
+        /// <summary>
+        /// Il tipo di oggetto dall'elemento radice. Dalla V14: SW.Blocks.FB, SW.Types.PlcStruct,
+        /// SW.Tags.PlcTagTable. In V13: SW.CodeBlock con &lt;Type&gt; FB/FC/OB e SW.DataBlock con
+        /// &lt;DatablockType&gt; IDBofFB (istanza) o SharedDB (globale).
+        /// </summary>
+        static string KindOfElement(string element, XmlElement attrs)
+        {
+            if (element.StartsWith("SW.Blocks.", StringComparison.Ordinal)) return element.Substring(10);
+            if (element.StartsWith("SW.Types.", StringComparison.Ordinal) || element == "SW.ControllerDatatype") return "PlcType";
+            if (element.StartsWith("SW.Tags.PlcTagTable", StringComparison.Ordinal) || element == "SW.ControllerTagTable") return "TagTable";
+            if (element == "SW.CodeBlock") return ChildText(attrs, "Type") ?? element;
+            if (element == "SW.DataBlock")
+            {
+                string type = ChildText(attrs, "DatablockType") ?? "";
+                return type.StartsWith("IDBof", StringComparison.OrdinalIgnoreCase) ? "InstanceDB" : "GlobalDB";
+            }
+            return element;
+        }
+
         static void ReadXml(PlcFile f, string file)
         {
             f.Format = "xml";
@@ -249,13 +269,9 @@ namespace TiaMcp
             XmlElement root = RootObject(doc);
             if (root == null) { f.Error = "no object in the XML"; return; }
 
-            string element = root.Name;
             XmlElement attrs = Child(root, "AttributeList");
             f.Name = ChildText(attrs, "Name");
-            if (element.StartsWith("SW.Blocks.", StringComparison.Ordinal)) f.Kind = element.Substring(10);
-            else if (element.StartsWith("SW.Types.", StringComparison.Ordinal)) f.Kind = "PlcType";
-            else if (element.StartsWith("SW.Tags.PlcTagTable", StringComparison.Ordinal)) f.Kind = "TagTable";
-            else f.Kind = element;
+            f.Kind = KindOfElement(root.Name, attrs);
 
             f.Language = ChildText(attrs, "ProgrammingLanguage");
             f.Failsafe = f.Language != null && f.Language.StartsWith("F_", StringComparison.OrdinalIgnoreCase);
@@ -267,8 +283,9 @@ namespace TiaMcp
 
             if (f.Kind == "TagTable")
             {
-                foreach (XmlElement tag in root.GetElementsByTagName("SW.Tags.PlcTag"))
+                foreach (XmlElement tag in root.GetElementsByTagName("*"))
                 {
+                    if (tag.Name != "SW.Tags.PlcTag" && tag.Name != "SW.ControllerTag") continue;
                     string tn = ChildText(Child(tag, "AttributeList"), "Name");
                     if (!string.IsNullOrEmpty(tn)) f.Tags.Add(tn);
                 }
@@ -304,7 +321,12 @@ namespace TiaMcp
             if (!Directory.Exists(dir)) throw new McpError("No such directory: " + dir);
             var files = new List<string>();
             foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                // i backup di plc_import non sono parte dell'export
+                string rel = "\\" + f.Substring(dir.Length).Replace('/', '\\').TrimStart('\\');
+                if (rel.IndexOf("\\_tia-mcp-backup\\", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 if (IsReadable(f)) files.Add(f);
+            }
             files.Sort(StringComparer.OrdinalIgnoreCase);
             var result = new List<PlcFile>();
             foreach (string f in files) result.Add(Read(f));
@@ -339,6 +361,19 @@ namespace TiaMcp
                         UsedBy[d] = new List<string>();
                     }
                     foreach (string t in f.Tags) if (!TagOwner.ContainsKey(t)) TagOwner[t] = f;
+                }
+                // nelle sorgenti un DB "di un tipo" si scrive come uno di istanza: se il
+                // tipo nominato e un tipo di dati, e un DB globale
+                foreach (PlcFile f in files)
+                {
+                    PlcFile of;
+                    if (f.Error != null || f.Kind != "InstanceDB" || f.Format != "source" || f.InstanceOf == null) continue;
+                    if (Owner.TryGetValue(f.InstanceOf, out of) && of.Kind == "PlcType")
+                    {
+                        f.Kind = "GlobalDB";
+                        if (f.DeclaredKinds.Count > 0) f.DeclaredKinds[0] = "GlobalDB";
+                        f.InstanceOf = null;
+                    }
                 }
                 foreach (PlcFile f in files)
                 {
@@ -554,9 +589,7 @@ namespace TiaMcp
             var it = new PlcInterface();
             XmlElement attrs = Child(root, "AttributeList");
             it.Name = ChildText(attrs, "Name");
-            string element = root.Name;
-            it.Kind = element.StartsWith("SW.Blocks.", StringComparison.Ordinal) ? element.Substring(10) :
-                      element.StartsWith("SW.Types.", StringComparison.Ordinal) ? "PlcType" : element;
+            it.Kind = KindOfElement(root.Name, attrs);
             int number;
             if (int.TryParse(ChildText(attrs, "Number") ?? "", out number)) it.Number = number;
             string layout = ChildText(attrs, "MemoryLayout");
@@ -612,7 +645,7 @@ namespace TiaMcp
                 foreach (XmlNode n in attrs.ChildNodes)
                 {
                     var b = n as XmlElement;
-                    if (b != null && b.GetAttribute("Name") == "ExternalAccessible" &&
+                    if (b != null && (b.GetAttribute("Name") == "ExternalAccessible" || b.GetAttribute("Name") == "HmiAccessible") &&
                         string.Equals(b.InnerText.Trim(), "false", StringComparison.OrdinalIgnoreCase)) member.Hmi = false;
                 }
             it.Members.Add(member);

@@ -294,21 +294,20 @@ namespace TiaMcp
                 backup = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(o.Files[0])), "_tia-mcp-backup",
                                       DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             var backedUp = new List<string>();
+            var backupFile = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (Step s in steps)
             {
                 if (s.Action != "replace") continue;
                 foreach (string name in s.Replaces)
                 {
                     JObj existing = Lookup(name, s.File.Kind == "TagTable" ? "TagTable" : KindFor(s.File, name));
-                    JObj r;
                     if (existing == null) continue;
-                    string k = existing.Str("kind");
-                    if (k == "TagTable") r = ExportTagTables(backup, new List<string> { name });
-                    else if (k == "PlcType") r = ExportTypes(backup, new List<string> { name });
-                    else r = ExportBlocks(backup, new List<string> { name });
-                    if (r.Int("exported", 0) == 0)
+                    JObj r = ExportCurrent(name, existing.Str("kind"), backup);
+                    var files = (List<JObj>)r.Get("files");
+                    if (r.Int("exported", 0) == 0 || files.Count == 0)
                         throw new McpError("Import not started: the backup export of '" + name + "' failed: " + Json.Write(r.Get("errors")));
                     backedUp.Add(name);
+                    backupFile[name] = files[0].Str("file");
                 }
             }
 
@@ -317,9 +316,9 @@ namespace TiaMcp
 
             // import dentro una transazione, se la versione di TIA la offre
             var done = new List<JObj>();
-            string error = null;
+            var touched = new List<Step>();
+            string error = null, closeError = null;
             JObj failedStep = null;
-            bool rolledBack = false;
             IDisposable access = null, tx = null;
             try
             {
@@ -328,6 +327,7 @@ namespace TiaMcp
                 {
                     Step s = steps[i];
                     if (s.Action != "create" && s.Action != "replace") continue;
+                    touched.Add(s);
                     try
                     {
                         ImportStep(s);
@@ -341,33 +341,95 @@ namespace TiaMcp
                     }
                 }
                 if (error == null && tx != null) Commit(tx);
-                rolledBack = error != null && tx != null;
+            }
+            catch (Exception ex)
+            {
+                if (error == null) error = Flat(ex);
             }
             finally
             {
-                if (tx != null) { try { tx.Dispose(); } catch (Exception ex) { if (error == null) error = "closing the transaction: " + Flat(ex); } }
-                if (access != null) { try { access.Dispose(); } catch { } }
+                if (tx != null) { try { tx.Dispose(); } catch (Exception ex) { closeError = "closing the transaction: " + Flat(ex); } }
+                if (access != null) { try { access.Dispose(); } catch (Exception ex) { if (closeError == null) closeError = "closing the exclusive access: " + Flat(ex); } }
             }
 
-            result.Set("applied", error == null)
+            // il rollback si verifica, non si presume: gli oggetti creati non ci
+            // devono essere, quelli sostituiti devono essere uguali al backup
+            bool rolledBack = false;
+            List<string> leftovers = null;
+            if (error != null && tx != null)
+            {
+                leftovers = closeError != null ? new List<string> { closeError } : VerifyRollback(touched, backupFile);
+                rolledBack = leftovers.Count == 0;
+            }
+
+            result.Set("applied", error == null && closeError == null)
                   .Set("imported", error == null ? done.Count : (rolledBack ? 0 : done.Count))
                   .Set("done", done)
                   .Set("failed_step", failedStep)
                   .Set("rolled_back", rolledBack)
+                  .Set("rollback_check", leftovers != null && leftovers.Count > 0 ? leftovers : null)
+                  .Set("close_error", closeError)
                   .Set("backup_dir", backedUp.Count > 0 ? backup : null)
                   .Set("backed_up", backedUp)
                   .Set("archive", archive);
-            if (error != null)
-                result.Set("next", rolledBack
-                    ? "The import failed and was rolled back: the project is as before."
-                    : "The import failed and this TIA version offers no rollback: the steps in 'done' are in the project. " +
-                      "The replaced objects are in backup_dir; re-import them with plc_import_blocks/types/tag_tables (overwrite=true).");
+            if (error == null && closeError != null)
+                result.Set("next", "The import ran but " + closeError + ": the state of the project is not certain. " +
+                                   "Check it with plc_blocks / plc_types before tia_save; the replaced objects are in backup_dir.");
+            else if (error != null && rolledBack)
+                result.Set("next", "The import failed and was rolled back: the project is as before (checked object by object).");
+            else if (error != null && tx != null)
+                result.Set("next", "The import failed and the rollback did NOT bring everything back (see rollback_check). " +
+                                   "Do not save. The replaced objects are in backup_dir; re-import them with overwrite=true, " +
+                                   "or close the project without saving.");
+            else if (error != null)
+                result.Set("next", "The import failed and this TIA version offers no rollback: the steps in 'done' are in the project. " +
+                                   "Do not save. The replaced objects are in backup_dir; re-import them with plc_import_blocks/types/" +
+                                   "tag_tables (overwrite=true), or close the project without saving.");
             else
                 result.Set("next", "Offline project only, in memory: run tia_compile, check the result, then tia_save. " +
                                    "The download to the CPU is done by hand in TIA Portal.");
 
             Log(session, o, result);
             return result;
+        }
+
+        JObj ExportCurrent(string name, string kind, string folder)
+        {
+            if (kind == "TagTable") return ExportTagTables(folder, new List<string> { name });
+            if (kind == "PlcType") return ExportTypes(folder, new List<string> { name });
+            return ExportBlocks(folder, new List<string> { name });
+        }
+
+        /// <summary>Cosa non e tornato com'era dopo l'annullamento della transazione. Vuota = tutto a posto.</summary>
+        List<string> VerifyRollback(List<Step> touched, Dictionary<string, string> backupFile)
+        {
+            var problems = new List<string>();
+            string temp = Path.Combine(Path.GetTempPath(), "tia-mcp-check-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (Step s in touched)
+                    for (int i = 0; i < s.File.Declares.Count; i++)
+                    {
+                        string name = s.File.Declares[i];
+                        string kind = s.File.Kind == "TagTable" ? "TagTable" : KindFor(s.File, name);
+                        JObj now = Lookup(name, kind);
+                        string before;
+                        if (!backupFile.TryGetValue(name, out before))
+                        {
+                            if (now != null) problems.Add("'" + name + "' was created by the import and is still in the project");
+                            continue;
+                        }
+                        if (now == null) { problems.Add("'" + name + "' was replaced and is now missing from the project"); continue; }
+                        JObj r = ExportCurrent(name, now.Str("kind"), temp);
+                        var files = (List<JObj>)r.Get("files");
+                        if (files.Count == 0) { problems.Add("'" + name + "' cannot be exported to check it"); continue; }
+                        if (!PlcText.SameContent(files[0].Str("file"), before))
+                            problems.Add("'" + name + "' differs from its backup " + before);
+                    }
+            }
+            catch (Exception ex) { problems.Add("rollback check failed: " + Flat(ex)); }
+            finally { try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { } }
+            return problems;
         }
 
         static string KindFor(PlcFile f, string name)
@@ -469,7 +531,16 @@ namespace TiaMcp
                 typeof(Project).GetMethod("Archive", new[] { typeof(DirectoryInfo), typeof(string), modeType });
             if (archive == null)
                 throw new McpError("Import not started: this TIA Portal version cannot archive through Openness. Call again without archive=true.");
-            string name = Sanitize(project.Name) + "_before-import_" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            // TIA usa il nome cosi com'e, senza aggiungere l'estensione: .apNN del progetto -> .zapNN
+            string ext = ".zap";
+            try
+            {
+                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
+                    project.Path.Extension ?? "", "^\\.ap(\\d+(?:_\\d+)?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (m.Success) ext = ".zap" + m.Groups[1].Value;
+            }
+            catch { }
+            string name = Sanitize(project.Name).Replace('.', '_') + "_before-import_" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ext;
             try
             {
                 archive.Invoke(project, new object[] { new DirectoryInfo(folder), name, Enum.Parse(modeType, "Compressed") });

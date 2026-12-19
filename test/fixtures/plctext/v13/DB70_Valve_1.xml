@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Document>
+  <DocumentInfo><Created>2026-12-03T17:38:29Z</Created></DocumentInfo>
+  <SW.DataBlock ID="0">
+    <AttributeList>
+      <Interface><Sections xmlns="http://www.siemens.com/automation/Openness/SW/Interface/v1"><Section Name="Input"><Member Name="Open" Datatype="Bool" /></Section></Sections></Interface>
+      <DatablockType>IDBofFB</DatablockType><InstanceOfName>Valve</InstanceOfName><Name>Valve_1</Name><Number>70</Number><ProgrammingLanguage>DB</ProgrammingLanguage><Type>DB</Type>
+    </AttributeList>
+  </SW.DataBlock>
+</Document>

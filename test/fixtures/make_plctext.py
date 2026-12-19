@@ -64,4 +64,28 @@ for version in ('old', 'new'):
     for name, text in files(version).items():
         with open(os.path.join(d, name), 'w', encoding='utf-8', newline='\n') as fh:
             fh.write(text)
+# formato V13: SW.CodeBlock / SW.DataBlock, attributo HmiAccessible; DB di istanza e DB di un tipo in sorgente
+v13 = os.path.join(root, 'v13')
+os.makedirs(v13, exist_ok=True)
+IF1 = 'http://www.siemens.com/automation/Openness/SW/Interface/v1'
+def v13doc(element, attrs, sections):
+    secs = ''.join('<Section Name="%s">%s</Section>' % s for s in sections)
+    return ('<?xml version="1.0" encoding="utf-8"?>\n<Document>\n  <DocumentInfo><Created>2026-12-03T17:38:29Z</Created></DocumentInfo>\n'
+            '  <%s ID="0">\n    <AttributeList>\n      <Interface><Sections xmlns="%s">%s</Sections></Interface>\n      %s\n'
+            '    </AttributeList>\n  </%s>\n</Document>\n') % (element, IF1, secs, attrs, element)
+hm = '<AttributeList><BooleanAttribute Name="HmiAccessible" SystemDefined="true">false</BooleanAttribute></AttributeList>'
+v13files = {
+  'FB7_Valve.xml': v13doc('SW.CodeBlock', '<MemoryLayout>Standard</MemoryLayout><Name>Valve</Name><Number>7</Number><ProgrammingLanguage>SCL</ProgrammingLanguage><Type>FB</Type>',
+      [('Input', '<Member Name="Open" Datatype="Bool" /><Member Name="Hidden" Datatype="Bool">%s</Member>' % hm)]),
+  'DB70_Valve_1.xml': v13doc('SW.DataBlock', '<DatablockType>IDBofFB</DatablockType><InstanceOfName>Valve</InstanceOfName><Name>Valve_1</Name><Number>70</Number><ProgrammingLanguage>DB</ProgrammingLanguage><Type>DB</Type>',
+      [('Input', '<Member Name="Open" Datatype="Bool" />')]),
+  'DB71_Shared.xml': v13doc('SW.DataBlock', '<DatablockType>SharedDB</DatablockType><Name>Shared</Name><Number>71</Number><ProgrammingLanguage>DB</ProgrammingLanguage><Type>DB</Type>',
+      [('Static', '<Member Name="Level" Datatype="Real" />')]),
+  'DB72_Valve_2.db': 'DATA_BLOCK "Valve_2"\n{ S7_Optimized_Access := \'FALSE\' }\nVERSION : 0.0\n"Valve"\n\nBEGIN\n   Open := FALSE;\n\nEND_DATA_BLOCK\n',
+  'DB73_Recipe.db': 'DATA_BLOCK "Recipe"\n{ S7_Optimized_Access := \'TRUE\' }\nVERSION : 0.1\n"UDT_Recipe"\n\nBEGIN\n\nEND_DATA_BLOCK\n',
+  'UDT_Recipe.udt': 'TYPE "UDT_Recipe"\nVERSION : 0.1\n   STRUCT\n      Speed : Real;\n   END_STRUCT;\n\nEND_TYPE\n',
+}
+for name, text in v13files.items():
+    with open(os.path.join(v13, name), 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write(text)
 print('ok')
