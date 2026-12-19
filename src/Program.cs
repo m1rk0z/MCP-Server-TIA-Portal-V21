@@ -25,7 +25,7 @@ namespace TiaMcp
     public static class Program
     {
         public const string ServerName = "tia-portal-openness";
-        public const string ServerVersion = "1.1.0";
+        public const string ServerVersion = "1.2.0";
 
         // Versioni di protocollo MCP che sappiamo parlare, dalla piu recente.
         static readonly string[] Supported = { "2025-06-18", "2025-03-26", "2024-11-05" };
@@ -207,7 +207,10 @@ namespace TiaMcp
                      "regenerate alarm views or trend views, and an Override import deletes them.\n\n" +
                      "The plc_import_* tools change the OFFLINE project only and never download to a CPU. " +
                      "They replace an existing block, type or tag table only with overwrite=true: export " +
-                     "the current object first, and ask the user before overwriting.\n\n" +
+                     "the current object first, and ask the user before overwriting. For more than one file " +
+                     "prefer plc_import: show its plan (apply=false) to the user, then apply; it orders the " +
+                     "files, backs up what it replaces and rolls back on failure. Before changing a block or " +
+                     "data type, plc_where_used and plc_change_severity on exported files tell what it affects.\n\n" +
                      "Writes are never implicit: changes live in memory until you call tia_save.");
         }
 

@@ -469,3 +469,117 @@ JSON-RPC errors are reserved for protocol-level problems.
 
 Failures inside a batch (one screen out of two hundred) are reported per item in
 `errors`, alongside what did succeed. A partial result is still a result.
+
+---
+
+## PLC — safe import
+
+`plc_import` takes a whole set of files at once — tag tables, data types and
+blocks as SimaticML XML, and sources (`.scl`, `.awl`, `.db`, `.udt`) — and plans
+before it touches anything. The four import tools above stay as they are; for
+anything bigger than one file, use this one.
+
+**The plan** (`plc_import_plan`, or `plc_import` without `apply`) changes nothing
+and lists every file with its step number, `action` (`create`, `replace`, `skip`,
+`refuse`) and the reason:
+
+- **Order**: tag tables, data types, FB/FC and code sources, OB, global DBs,
+  instance DBs. Inside each group, what is used comes before what uses it (a
+  type before the type that contains it, an FB before the FC that calls it).
+- **Refused**: objects in `keep_safe`; know-how protected objects; F-blocks
+  (safety program), in the file or in the project; objects already in the
+  project without `overwrite=true`; an external source of the same name without
+  `overwrite=true`; and, with `base_dir`, objects **changed in TIA Portal after
+  that export** — the server exports the current object and compares it with its
+  file in `base_dir` (export date ignored), because importing over it would lose
+  that change.
+- **Skipped**: instance DBs already in the project. TIA regenerates them from
+  their FB at the next compile.
+- Two files declaring the same object stop the import.
+
+**Apply** (`plc_import` with `apply=true`) runs only if nothing is refused, or
+with `partial=true`. Then, in this order:
+
+1. every object that will be replaced is exported to `backup_dir` (default
+   `_tia-mcp-backup\<time>` next to the first file); if a backup fails, nothing
+   is imported;
+2. with `archive=true`, the project is archived there (`.zap`). The archive holds
+   the last **saved** state of the project;
+3. the files are imported inside **one Openness transaction** (`ExclusiveAccess`
+   + `Transaction`): at the first failure the project rolls back to where it
+   was. `rollback_available` in the plan says whether this TIA Portal version
+   offers transactions; without them the import stops at the first failure and
+   the backups are the way back;
+4. a line is appended to the import log, `%ProgramData%\TiaMcp\import-log.jsonl`
+   (or `%LocalAppData%` if that is not writable): time, user, project, files,
+   result, rollback, backup and archive.
+
+### `plc_import_plan`
+
+| argument | type | |
+|---|---|---|
+| `plc` | string | omit when there is only one |
+| `files` | array | XML exports and sources, mixed |
+| `dir` / `pattern` | string | instead of `files`; pattern default `*` (every `.xml` and source file) |
+| `overwrite` | boolean | plan to replace existing objects, default `false` |
+| `group` | string | group for new XML objects |
+| `keep_safe` | array | objects that must never be touched |
+| `base_dir` | string | the export the files were made from |
+
+Read only: works with `--read-only`.
+
+### `plc_import` — *writes*
+
+The arguments of `plc_import_plan`, and:
+
+| argument | type | |
+|---|---|---|
+| `apply` | boolean | `false` (default) = plan only, `true` = import |
+| `partial` | boolean | import the accepted files even if others are refused, default `false` |
+| `archive` | boolean | archive the project before importing, default `false` |
+| `backup_dir` | string | where the backups go |
+
+Returns the plan, `applied`, `imported`, `done`, `failed_step`, `rolled_back`,
+`backup_dir`, `backed_up`, `archive` and `log`. Nothing is compiled or saved:
+run `tia_compile`, then `tia_save`.
+
+---
+
+## PLC — offline analysis
+
+These two read exported files only. They need no TIA Portal and no attach.
+
+### `plc_where_used`
+
+| argument | type | |
+|---|---|---|
+| `dir` | string | **required**; folder of exported files, subfolders included |
+| `name` | string | **required**; block, data type, tag table or PLC tag |
+| `transitive` | boolean | also everything affected indirectly, default `true` |
+
+Returns `uses`, `used_by` and `affected_by_a_change` (with `distance`). A PLC tag
+returns the objects that use it and its `tag_table`. References are found by
+name: calls (`CallInfo`), instances, data types of members, global accesses in
+LAD/FBD/SCL networks, and quoted names in sources. Indirect accesses (pointers,
+`ANY`, absolute addresses) are not seen.
+
+### `plc_change_severity`
+
+| argument | type | |
+|---|---|---|
+| `old` | string | **required**; file or folder before the change |
+| `new` | string | **required**; file or folder after the change |
+| `limit` | integer | default 500, 0 = no limit |
+
+Compares **interfaces**, not lines, and ranks each changed object:
+
+| severity | when |
+|---|---|
+| `HmiBreaking` | a Breaking change on a member visible to the HMI (`ExternalAccessible` not off) of a DB, data type or FB — nothing recompiles the HMI, so nothing will flag it |
+| `Breaking` | member removed, renamed or retyped; object renamed, renumbered or removed; member added to a standard (not optimized) block; memory layout changed |
+| `Additive` | member added to an optimized block, or new object |
+| `Behavioral` | logic, start values, temporary or constant variables |
+| `Cosmetic` | comments, titles, version header, layout |
+
+Folders are paired by object name. Breaking changes list the objects `affected`
+in the new folder. Sorted from the most severe; `counts` gives the totals.

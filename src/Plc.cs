@@ -32,7 +32,7 @@ using Siemens.Engineering.SW.Types;
 
 namespace TiaMcp
 {
-    public class Plc
+    public partial class Plc
     {
         public readonly SoftwareRef Ref;
         readonly PlcSoftware sw;
@@ -302,7 +302,7 @@ namespace TiaMcp
                 foreach (Siemens.Engineering.Connection.ConfigurationTargetInterface ti in pc.TargetInterfaces)
                 {
                     var tAddr = new List<string>();
-                    foreach (Siemens.Engineering.Connection.ConfigurationAddress ta in ti.Addresses) tAddr.Add(ta.Name);
+                    tAddr.AddRange(AddressNames(ti));
                     targets.Add(ti.Name + (tAddr.Count > 0 ? " (" + string.Join(", ", tAddr.ToArray()) + ")" : ""));
                     if (tAddr.Count == 0) tAddr.AddRange(cpuAddresses);
                     foreach (string t in tAddr)
@@ -325,6 +325,24 @@ namespace TiaMcp
                                ") in mode " + mode.Name +
                                (string.IsNullOrEmpty(pcInterface) ? "" : " matching '" + pcInterface + "'") +
                                ". Interfaces: " + string.Join("; ", seen.ToArray()) + ". Name one with pc_interface (e.g. '#3').");
+        }
+
+        /// <summary>
+        /// Gli indirizzi di un'interfaccia di destinazione. ConfigurationTargetInterface.Addresses
+        /// non c'e in V15.1: letto per riflessione, la stessa sorgente compila per tutte le versioni.
+        /// </summary>
+        static List<string> AddressNames(object target)
+        {
+            var result = new List<string>();
+            System.Reflection.PropertyInfo p = target.GetType().GetProperty("Addresses");
+            var list = p == null ? null : p.GetValue(target, null) as System.Collections.IEnumerable;
+            if (list == null) return result;
+            foreach (object a in list)
+            {
+                System.Reflection.PropertyInfo name = a.GetType().GetProperty("Name");
+                if (name != null) result.Add(Convert.ToString(name.GetValue(a, null)));
+            }
+            return result;
         }
 
         static bool Matches(string label, string wanted)

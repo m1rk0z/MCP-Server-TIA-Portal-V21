@@ -766,6 +766,121 @@ namespace TiaMcp
                 return PickPlc(a).ImportTypes(FileSet(a), a.Bool("overwrite", false),
                                               a.Strings("keep_safe"), a.Str("group"));
             };
+
+            // ------------------------------------- PLC: import sicuro e analisi offline
+
+            const string SafeImportArgs =
+                " Files can mix tag tables, data types and blocks (SimaticML XML) and sources (.scl, .awl, .db, " +
+                ".udt). The plan puts them in a safe order (tag tables, data types, FB/FC and code sources, OB, " +
+                "global DBs, instance DBs; inside each group what is used comes first) and refuses: objects in " +
+                "keep_safe, know-how protected objects, F-blocks (safety program), objects already in the project " +
+                "without overwrite=true, and - with base_dir - objects changed in TIA Portal after that export. " +
+                "Instance DBs already in the project are skipped: TIA regenerates them from the FB.";
+
+            Add("plc_import_plan",
+                "Dry run of plc_import: reads the files and the project and returns the plan (order, action and " +
+                "reason per file). Changes nothing, works with --read-only too." + SafeImportArgs)
+                .Arg("plc", "string", "PLC or device name. Omit when there is only one.")
+                .ArgList("files", "Paths of the files to import.")
+                .Arg("dir", "string", "Instead of 'files': a folder to take the files from.")
+                .Arg("pattern", "string", "Filename pattern inside 'dir'. Default * (every .xml and source file).")
+                .Arg("overwrite", "boolean", "Plan to replace objects that already exist. Default false.")
+                .Arg("group", "string", "Group for NEW XML objects, created if missing. Empty means the root.")
+                .ArgList("keep_safe", "Objects that must never be touched.")
+                .Arg("base_dir", "string", "Folder with the export the files were made from: an object to be " +
+                     "replaced that differs in the project from its file here was changed in TIA, and is refused.")
+                .Run = delegate(JObj a)
+                {
+                    session.RequireAttached();
+                    Plc.ImportOptionsSafe o = SafeOptions(a);
+                    o.Apply = false;
+                    return PickPlc(a).SafeImport(session, o);
+                };
+
+            Add("plc_import",
+                "Safe import into the offline project. Without apply=true it only returns the plan (like " +
+                "plc_import_plan): show it to the user first. With apply=true, and only if no file is refused " +
+                "(or with partial=true): exports every object it will replace to backup_dir, archives the project " +
+                "if archive=true, imports everything inside ONE Openness transaction so that a failure rolls the " +
+                "project back to where it was (when the TIA version offers transactions: see rollback_available), " +
+                "and appends a line to the import log (%ProgramData%\\TiaMcp\\import-log.jsonl)." + SafeImportArgs +
+                OfflineOnly)
+                .Arg("plc", "string", "PLC or device name. Omit when there is only one.")
+                .ArgList("files", "Paths of the files to import.")
+                .Arg("dir", "string", "Instead of 'files': a folder to take the files from.")
+                .Arg("pattern", "string", "Filename pattern inside 'dir'. Default * (every .xml and source file).")
+                .Arg("overwrite", "boolean", "Replace objects that already exist. Default false.")
+                .Arg("group", "string", "Group for NEW XML objects, created if missing. Empty means the root.")
+                .ArgList("keep_safe", "Objects that must never be touched.")
+                .Arg("base_dir", "string", "Folder with the export the files were made from (see plc_import_plan).")
+                .Arg("apply", "boolean", "false (default) = plan only; true = import.")
+                .Arg("partial", "boolean", "With apply=true: import the accepted files even if others are refused. Default false.")
+                .Arg("archive", "boolean", "With apply=true: archive the project (.zap, last saved state) into backup_dir first. Default false.")
+                .Arg("backup_dir", "string", "Where to put the backup of replaced objects. Default: _tia-mcp-backup\\<time> next to the first file.")
+                .Writes = true;
+            byName["plc_import"].Run = delegate(JObj a)
+            {
+                session.RequireAttached();
+                Plc.ImportOptionsSafe o = SafeOptions(a);
+                o.Apply = a.Bool("apply", false);
+                o.Partial = a.Bool("partial", false);
+                o.Archive = a.Bool("archive", false);
+                o.BackupDir = a.Str("backup_dir");
+                return PickPlc(a).SafeImport(session, o);
+            };
+
+            Add("plc_where_used",
+                "Who uses an object, what it uses, and - with transitive=true - everything affected by a change to " +
+                "it. Works on a folder of exported files (plc_export_blocks, plc_export_types, plc_export_tag_tables, " +
+                "plc_export_sources), without TIA Portal. The name can be a block, a data type, a tag table or a " +
+                "PLC tag. References are found by name (calls, instances, data types, global accesses); indirect " +
+                "accesses (pointers, ANY, absolute addresses) are not seen.")
+                .Need("dir", "string", "Folder with the exported files (subfolders included).")
+                .Need("name", "string", "Block, data type, tag table or tag name.")
+                .Arg("transitive", "boolean", "Also list everything affected indirectly, with the distance. Default true.")
+                .Run = delegate(JObj a)
+                {
+                    var index = new PlcText.Index(PlcText.ReadFolder(a.Str("dir")));
+                    JObj r = index.WhereUsed(a.Str("name"), a.Bool("transitive", true));
+                    if (index.Duplicates.Count > 0) r.Set("declared_twice", index.Duplicates);
+                    return r;
+                };
+
+            Add("plc_change_severity",
+                "How dangerous a change is for what depends on it, from two exports: two files, or two folders " +
+                "(objects paired by name). Compares interfaces, not lines: Cosmetic (comments only), Behavioral " +
+                "(logic or start values), Additive (member added to an optimized block), Breaking (member removed, " +
+                "renamed or retyped; object renamed, renumbered or removed; member added to a standard block), " +
+                "HmiBreaking (Breaking on a member visible to the HMI, which nothing recompiles). Breaking changes " +
+                "list the objects affected in the new folder. Sorted from the most severe. Works without TIA Portal.")
+                .Need("old", "string", "The export before the change: file or folder.")
+                .Need("new", "string", "The export after the change: file or folder.")
+                .Arg("limit", "integer", "Maximum number of listed changes. Default 500, 0 means no limit.")
+                .Run = delegate(JObj a)
+                {
+                    return PlcText.CompareFiles(a.Str("old"), a.Str("new"), a.Int("limit", 500));
+                };
+        }
+
+        static Plc.ImportOptionsSafe SafeOptions(JObj a)
+        {
+            var files = a.Strings("files");
+            if (files.Count == 0 && !string.IsNullOrEmpty(a.Str("dir")))
+            {
+                string dir = a.Str("dir");
+                if (!Directory.Exists(dir)) throw new McpError("No such directory: " + dir);
+                foreach (string f in Directory.GetFiles(dir, a.Str("pattern", "*")))
+                    if (PlcText.IsReadable(f)) files.Add(f);
+                files.Sort(StringComparer.OrdinalIgnoreCase);
+            }
+            return new Plc.ImportOptionsSafe
+            {
+                Files = files,
+                Overwrite = a.Bool("overwrite", false),
+                KeepSafe = a.Strings("keep_safe"),
+                Group = a.Str("group"),
+                BaseDir = a.Str("base_dir")
+            };
         }
     }
 }
