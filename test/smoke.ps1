@@ -33,7 +33,14 @@ $messages = @(
     '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"plc_import_blocks","arguments":{"files":["nessuno.xml"]}}}',
     '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"plc_import_sources","arguments":{"files":["nessuno.scl"]}}}',
     '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"plc_import_tag_tables","arguments":{"files":["nessuno.xml"]}}}',
-    '{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"plc_import_types","arguments":{"files":["nessuno.xml"]}}}'
+    '{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"plc_import_types","arguments":{"files":["nessuno.xml"]}}}',
+    '{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"plc_import","arguments":{"files":["nessuno.xml"],"apply":true}}}',
+    # analisi offline: non servono TIA ne aggancio
+    ('{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"plc_where_used","arguments":{"dir":' +
+        (ConvertTo-Json (Join-Path $PSScriptRoot 'fixtures\plctext\old')) + ',"name":"UDT_Cfg"}}}'),
+    ('{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"plc_change_severity","arguments":{"old":' +
+        (ConvertTo-Json (Join-Path $PSScriptRoot 'fixtures\plctext\old')) + ',"new":' +
+        (ConvertTo-Json (Join-Path $PSScriptRoot 'fixtures\plctext\new')) + '}}}')
 )
 
 if ($Attach) {

@@ -1,0 +1,9 @@
+DATA_BLOCK "Valve_2"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.0
+"Valve"
+
+BEGIN
+   Open := FALSE;
+
+END_DATA_BLOCK

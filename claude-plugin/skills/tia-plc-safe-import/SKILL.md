@@ -1,6 +1,6 @@
 ---
 name: tia-plc-safe-import
-description: Safe import of PLC blocks, SCL/STL/DB/UDT sources, PLC tag tables and data types into the offline TIA Portal project through the TIA Portal MCP server, without overwriting work by mistake and without ever downloading to a CPU. Use it whenever plc_import_blocks, plc_import_sources, plc_import_tag_tables or plc_import_types will be called, when a block must be changed in a project already running on a plant, or when the user asks to bring generated or edited PLC code into TIA Portal.
+description: Safe import of PLC blocks, SCL/STL/DB/UDT sources, PLC tag tables and data types into the offline TIA Portal project through the TIA Portal MCP server, without overwriting work by mistake and without ever downloading to a CPU. Use it whenever plc_import, plc_import_plan, plc_import_blocks, plc_import_sources, plc_import_tag_tables or plc_import_types will be called, when a block must be changed in a project already running on a plant, or when the user asks to bring generated or edited PLC code into TIA Portal.
 ---
 
 # Safe PLC import into the offline project
@@ -23,13 +23,32 @@ below is not optional.
 4. **Ask the user** before the first call with `overwrite=true`, naming the objects that will be
    replaced. An approval covers those objects, not later ones.
 
-## Importing
+## Importing more than one file: `plc_import`
+
+For a set of files (several blocks, a type and its users, a whole folder) use `plc_import`:
+
+1. **Impact first.** With the old and new exports in two folders, `plc_change_severity` ranks
+   every change (HmiBreaking, Breaking, Additive, Behavioral, Cosmetic) and lists who is affected;
+   `plc_where_used` answers "who uses this" for one name. Tell the user about every Breaking and
+   HmiBreaking change: an HMI tag pointing at a removed member is not caught by any compile.
+2. **Plan.** Call `plc_import` without `apply` (or `plc_import_plan`). Pass as `base_dir` the folder
+   you exported from: an object changed in TIA after that export is refused, because the import
+   would lose that change. Show the plan to the user: order, what is created, replaced, skipped and
+   refused, and why.
+3. **Apply** with the same arguments and `apply=true`, only after the user agrees. Use
+   `partial=true` only if the user wants the accepted files without the refused ones. Add
+   `archive=true` when the project has no recent archive.
+4. Read the reply: `rolled_back` true means the import failed and the project was checked to be as
+   before; a non-empty `rollback_check` or `close_error` means it is NOT certain: do not save, and
+   use the backups in `backup_dir`. Every apply is logged in `%ProgramData%\TiaMcp\import-log.jsonl`.
+
+## Importing one file at a time
 
 - Start with `overwrite=false`. The reply lists in `refusals` every object that already exists:
   show that list to the user, then repeat with `overwrite=true` only for what they approved.
 - List in `keep_safe` anything that must survive whatever the files contain.
-- Order matters: data types first, then tag tables, then DBs, then FBs and FCs, then OBs. A block
-  imported before the type it uses is rejected or left inconsistent.
+- Order matters: tag tables, data types, FBs and FCs, OBs, then DBs. A block imported before the
+  type it uses is rejected or left inconsistent. `plc_import` does this ordering for you.
 - `plc_import_sources` reads the declarations in each file and treats them as overwrites. One file
   may declare several blocks: all of them are replaced together.
 - The batch stops at the first failure. Read `errors`, fix the file, run again. Do not retry the

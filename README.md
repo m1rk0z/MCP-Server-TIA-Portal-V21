@@ -214,11 +214,17 @@ Portal is online with the CPU; and the batch stops at the first failure.
 Nothing downloads to, uploads from, starts, stops or deletes anything on a CPU:
 that stays a job for a person at TIA Portal.
 
+**`plc_import` plans first and can be undone.** It orders a mixed set of files
+(tag tables, types, code, DBs), refuses F-blocks, protected objects and objects
+changed in TIA after the export they were made from, backs up what it replaces,
+and imports inside one Openness transaction that rolls back at the first
+failure. Every applied import is logged.
+
 Nothing is ever saved implicitly: changes live in memory until `tia_save`.
 
 ## Tools
 
-44 tools. Full reference in [docs/TOOLS.md](docs/TOOLS.md).
+48 tools. Full reference in [docs/TOOLS.md](docs/TOOLS.md).
 
 **Session** — `tia_instances` `tia_attach` `tia_open_project` `tia_session`
 `tia_detach` `tia_save` `tia_compile`
@@ -239,8 +245,10 @@ Nothing is ever saved implicitly: changes live in memory until `tia_save`.
 `plc_export_sources` `plc_compare_online` `plc_tag_tables` `plc_tags`
 `plc_export_tag_tables` `plc_types` `plc_export_types`
 
-**PLC, offline project import** — `plc_import_blocks` `plc_import_sources`
-`plc_import_tag_tables` `plc_import_types`
+**PLC, offline project import** — `plc_import_plan` `plc_import`
+`plc_import_blocks` `plc_import_sources` `plc_import_tag_tables` `plc_import_types`
+
+**PLC, offline analysis (no TIA needed)** — `plc_where_used` `plc_change_severity`
 
 ### `tia_browse` — the escape hatch
 
@@ -316,9 +324,18 @@ The **Unified** code path is written against the V21
 reflection, not guessed — but it is **not yet exercised against a real Unified
 project**. If you have one, issues and pull requests are very welcome.
 
+`plc_import`, `plc_where_used` and `plc_change_severity` (1.2.0): the offline
+analysis is tested on generated files and on a real V13 export of 462 files;
+the `plc_import` apply path (transaction, rollback check, archive) compiles
+against Openness V15.1 but is **not yet exercised on a live TIA Portal**.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+The import order, change severity and dependency graph ideas come from
+[TIA NSVCI](https://github.com/Fainty29/TIA-NSVCI) (MIT); the code here is
+written from scratch for this server.
 
 TIA Portal, WinCC, SIMATIC and Openness are trademarks of Siemens AG. This is an
 independent project, not affiliated with or endorsed by Siemens.

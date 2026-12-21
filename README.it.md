@@ -210,12 +210,18 @@ TIA Portal e online con la CPU; e ci si ferma al primo errore. Niente scarica,
 carica, avvia, arresta o cancella qualcosa su una CPU: resta un lavoro per una
 persona davanti a TIA Portal.
 
+**`plc_import` prima pianifica, e si puo annullare.** Mette in ordine un insieme
+misto di file (tabelle, tipi, codice, DB), rifiuta blocchi F, oggetti protetti e
+oggetti cambiati in TIA dopo l'export da cui vengono i file, fa il backup di cio
+che sostituisce e importa dentro una sola transazione di Openness, che al primo
+errore riporta il progetto com'era. Ogni import applicato finisce nel registro.
+
 Niente viene mai salvato da solo: le modifiche restano in memoria fino a
 `tia_save`.
 
 ## Strumenti
 
-44 strumenti. Riferimento completo in [docs/TOOLS.md](docs/TOOLS.md), e la
+48 strumenti. Riferimento completo in [docs/TOOLS.md](docs/TOOLS.md), e la
 differenza fra le due famiglie in
 [docs/HMI-FAMILIES.md](docs/HMI-FAMILIES.md).
 
@@ -238,8 +244,10 @@ differenza fra le due famiglie in
 `plc_export_sources` `plc_compare_online` `plc_tag_tables` `plc_tags`
 `plc_export_tag_tables` `plc_types` `plc_export_types`
 
-**PLC, import nel progetto offline** — `plc_import_blocks` `plc_import_sources`
-`plc_import_tag_tables` `plc_import_types`
+**PLC, import nel progetto offline** — `plc_import_plan` `plc_import`
+`plc_import_blocks` `plc_import_sources` `plc_import_tag_tables` `plc_import_types`
+
+**PLC, analisi offline (senza TIA)** — `plc_where_used` `plc_change_severity`
 
 ### `tia_browse`, la via d'uscita
 
@@ -315,9 +323,18 @@ della V21 - tipi e firme letti per riflessione, non indovinati - ma **non e
 ancora stata provata su un progetto Unified vero**. Se ne avete uno,
 segnalazioni e pull request sono benvenute.
 
+`plc_import`, `plc_where_used` e `plc_change_severity` (1.2.0): l'analisi offline
+e provata su file generati e su un export V13 reale di 462 file; l'applicazione
+di `plc_import` (transazione, verifica del rollback, archivio) compila con
+Openness V15.1 ma **non e ancora provata su un TIA Portal vero**.
+
 ## Licenza
 
 MIT, vedi [LICENSE](LICENSE).
+
+Le idee dell'ordine di import, della gravita delle modifiche e del grafo delle
+dipendenze vengono da [TIA NSVCI](https://github.com/Fainty29/TIA-NSVCI) (MIT);
+il codice qui e scritto da capo per questo server.
 
 TIA Portal, WinCC, SIMATIC e Openness sono marchi di Siemens AG. Questo e un
 progetto indipendente, non affiliato ne approvato da Siemens.
